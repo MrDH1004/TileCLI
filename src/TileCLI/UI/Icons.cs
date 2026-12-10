@@ -15,7 +15,9 @@ public enum IconKind
     // 세션 종류 표시
     Claude, Gpt, Gemini,
     // 새 프로젝트(폴더 + 플러스)
-    NewProject
+    NewProject,
+    // 완전 종료(전원)
+    Power
 }
 
 /// <summary>
@@ -137,6 +139,11 @@ public static class Icons
                 g.DrawLine(pen, r.Left, my, r.Right, my);
                 break;
             }
+
+            case IconKind.Power: // 전원 기호: 위가 트인 원 + 세로 막대
+                g.DrawArc(pen, s * 0.22f, s * 0.24f, s * 0.56f, s * 0.56f, -60, 300);
+                g.DrawLine(pen, s * 0.5f, s * 0.14f, s * 0.5f, s * 0.48f);
+                break;
 
             case IconKind.MinimizeAll: // 전체 최소화: 아래로 내려가 작업표시줄 바에 붙음(최소화 느낌)
             {

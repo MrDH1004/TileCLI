@@ -296,7 +296,15 @@ public sealed class MainForm : Form
         top.Controls.Add(MakeIconButton(IconKind.Settings, 38, (_, _) => OpenOptions(), "옵션 — 단축키·테마·프로파일·트레이 최소화·인접 창 연동"));
         _lblCount = new Label { AutoSize = true, Padding = new Padding(16, 8, 0, 0), Text = "터미널 0개" };
         top.Controls.Add(_lblCount);
-        root.Controls.Add(top, 0, 0);
+        // 오른쪽 끝(제목줄 X 바로 아래): 완전 종료. X는 작업표시줄에 남기고 닫기만 한다.
+        var winButtons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, WrapContents = false, Margin = Padding.Empty };
+        winButtons.Controls.Add(MakeIconButton(IconKind.Power, 38, (_, _) => ExitApp(), "완전 종료 (X는 작업표시줄에 남기고 닫기만)"));
+        var topRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        topRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        topRow.Controls.Add(top, 0, 0);
+        topRow.Controls.Add(winButtons, 1, 0);
+        root.Controls.Add(topRow, 0, 0);
 
         // Row 1: 좌(터미널 목록) | 우(최근 클로드 세션)
         // MinSize/SplitterDistance는 폭이 확정된 뒤(SetInitialSplitter)에 설정한다.
