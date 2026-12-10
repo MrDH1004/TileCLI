@@ -246,8 +246,9 @@ public sealed class MainForm : Form
         SaveConfig(); // 닫힘/숨김 직전 상태 저장(강제종료 대비)
         AutoSaveState(sync: true);
 
-        // 사용자가 X/Alt+F4로 닫을 때만 트레이로 숨김. 완전 종료·OS 종료는 그대로 진행.
-        if (!_reallyExit && _minimizeToTray && e.CloseReason == CloseReason.UserClosing)
+        // X/Alt+F4는 절대 종료하지 않는다: 작업표시줄 최소화(기본) 또는 트레이로 숨김.
+        // 종료는 상단 바 ⏻ 버튼·트레이 메뉴(_reallyExit)와 OS 종료뿐.
+        if (!_reallyExit && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
             if (_keepInTaskbar) MinimizeToTaskbar(); else HideToTray();
