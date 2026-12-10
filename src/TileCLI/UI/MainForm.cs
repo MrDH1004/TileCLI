@@ -78,6 +78,7 @@ public sealed class MainForm : Form
 
     // 옵션 창으로 이동된 상태(트레이 최소화·인접 연동·선택 프로파일)
     private bool _minimizeToTray = true;
+    private bool _keepInTaskbar = true; // X로 닫을 때 숨기지 않고 작업표시줄에 최소화로 남김
     private bool _linkAdjacent = true;
     private bool _claudeGptOnly;   // true면 판별된 Claude/GPT 창만 목록에 표시(일반/판별불가 제외)
     private readonly HashSet<IntPtr> _excluded = new();        // 수동으로 정렬 제외한 창(세션 기준)
@@ -249,7 +250,7 @@ public sealed class MainForm : Form
         if (!_reallyExit && _minimizeToTray && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            HideToTray();
+            if (_keepInTaskbar) MinimizeToTaskbar(); else HideToTray();
             return;
         }
         base.OnFormClosing(e);
@@ -357,6 +358,14 @@ public sealed class MainForm : Form
     {
         get => _minimizeToTray;
         set { _minimizeToTray = value; SaveConfig(); }
+    }
+
+    /// <summary>옵션 창용: X로 닫을 때 작업표시줄에 남김(끄면 트레이로 숨김).</summary>
+    [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool KeepInTaskbar
+    {
+        get => _keepInTaskbar;
+        set { _keepInTaskbar = value; SaveConfig(); }
     }
 
     /// <summary>옵션 창용: 현재 Windows 시작 시 자동 실행 등록 여부.</summary>
@@ -1251,6 +1260,13 @@ public sealed class MainForm : Form
         return menu;
     }
 
+    /// <summary>X로 닫을 때: 숨기지 않고 최소화 → 작업표시줄 버튼 유지(클릭하면 바로 복원).</summary>
+    private void MinimizeToTaskbar()
+    {
+        WindowState = FormWindowState.Minimized;
+        SetStatus("작업표시줄로 최소화됨 — 완전 종료는 트레이 메뉴.");
+    }
+
     private void HideToTray()
     {
         if (_tray is not null) _tray.Visible = true;
@@ -2051,6 +2067,7 @@ public sealed class MainForm : Form
         if (!_uiReady || _applyingConfig) return;
 
         _config.SetBool("MinimizeToTray", _minimizeToTray);
+        _config.SetBool("KeepInTaskbar", _keepInTaskbar);
         _config.SetBool("LinkAdjacent", _linkAdjacent);
         _config.SetBool("ClaudeGptOnly", _claudeGptOnly);
         _config.SetBool("ExcludeNonAi", _excludeNonAi);
@@ -2089,6 +2106,7 @@ public sealed class MainForm : Form
         try
         {
             _minimizeToTray = _config.GetBool("MinimizeToTray", true);
+            _keepInTaskbar = _config.GetBool("KeepInTaskbar", true);
             _linkAdjacent = _config.GetBool("LinkAdjacent", true);
             _claudeGptOnly = _config.GetBool("ClaudeGptOnly", false);
             _excludeNonAi = _config.GetBool("ExcludeNonAi", true);
