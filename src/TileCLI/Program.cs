@@ -324,6 +324,17 @@ internal static class SelfTest
             PChk(a3[0] == 10 && a3[1] == 20 && a3[2] == 0 && r3.SequenceEqual(new[] { 2 }), "partial: order-fill then relaunch deficit");
 
             // D) 세션 없는 슬롯은 닫혀도 재실행 안 함
+            // 5) 작업 중 스피너 제목(⠐/◐)도 저장된 ✳ 제목에 매칭 + 제목 불일치 창은 가까운 자리로(서로 바뀜 방지)
+            var (a5, _) = WorkSetPlanner.Plan(
+                new[] { ("\u2733 A", true), ("\u2733 B", true), ("\u2733 C", true) },
+                new[] { (1L, "\u2810 C"), (2L, "\u25D0 A"), (3L, "\u2733 B") });
+            PChk(a5[0] == 2 && a5[1] == 3 && a5[2] == 1, "spinner titles match saved slots");
+            var sr = new[] { new System.Drawing.Rectangle(0, 0, 100, 100), new System.Drawing.Rectangle(100, 0, 100, 100) };
+            var (a6, _) = WorkSetPlanner.Plan(
+                new[] { ("x", false), ("y", false) },
+                new[] { (7L, "p"), (8L, "q") },
+                sr, new[] { sr[1], sr[0] });
+            PChk(a6[0] == 8 && a6[1] == 7, "unmatched windows keep nearest slot");
             var (a4, r4) = WorkSetPlanner.Plan(
                 new List<(string, bool)> { ("plain", false) },
                 new List<(long, string)>());

@@ -2401,7 +2401,8 @@ public sealed class MainForm : Form
     {
         var ws = _workSets.FirstOrDefault(w => string.Equals(w.Name, AutoWorkSetName, StringComparison.OrdinalIgnoreCase));
         if (!_restoreOnStart || ws is null || ws.Windows.Count == 0) { CompleteStartupRestore(); return; }
-        ApplyWorkSet(AutoWorkSetName);
+        // 앱만 다시 켠 경우 열려 있는 창은 사용자가 둔 자리 그대로 둔다(옮기면 순서가 바뀐 것처럼 보임)
+        ApplyWorkSet(AutoWorkSetName, moveOpen: false);
         if (_restorePending is null) CompleteStartupRestore(); // 재실행할 세션이 없었으면 바로 끝
     }
 
@@ -2418,7 +2419,8 @@ public sealed class MainForm : Form
     /// 작업 세트 적용: (1) 열린 창은 제목/순서 매칭으로 저장 위치에 이동, (2) 창이 부족한 세션 슬롯은
     /// claude -c로 재실행한 뒤 새 창이 뜨는 대로 저장 위치에 배치(자동 복원).
     /// </summary>
-    public void ApplyWorkSet(string name)
+    /// <param name="moveOpen">false면 이미 열려 있는 창은 옮기지 않고(지금 자리 유지) 닫힌 세션만 저장 자리에 다시 띄운다(시작 복원용).</param>
+    public void ApplyWorkSet(string name, bool moveOpen = true)
     {
         var ws = _workSets.FirstOrDefault(w => string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase));
         if (ws is null || ws.Windows.Count == 0) { SetStatus("적용할 작업 세트가 없습니다."); return; }
@@ -2429,14 +2431,17 @@ public sealed class MainForm : Form
         // 배치 결정은 순수 함수(WorkSetPlanner)로 위임(헤드리스 검증 가능)
         var slots = ws.Windows.Select(w => (w.Title, hasSession: !string.IsNullOrWhiteSpace(w.Cwd))).ToList();
         var open = _terminals.Select(t => (id: t.Handle.ToInt64(), t.Title)).ToList();
-        var (assignIds, relaunch) = WorkSetPlanner.Plan(slots, open);
+        // 위치: 제목이 안 맞는 창을 지금 자리에서 가장 가까운 저장 자리로 보내 순서 뒤섞임 방지
+        var slotRects = ws.Windows.Select(w => new Rectangle(w.X, w.Y, w.W, w.H)).ToList();
+        var openRects = _terminals.Select(t => TilingEngine.TryGetVisibleRect(t.Handle, out var r) && !NativeMethods.IsIconic(t.Handle) ? r : Rectangle.Empty).ToList();
+        var (assignIds, relaunch) = WorkSetPlanner.Plan(slots, open, slotRects, openRects);
 
         // 복원용 스냅샷(배치 직전) → "정렬 직전 복원"으로 되돌릴 수 있음
         var moving = assignIds.Where(id => id != 0).Select(id => new IntPtr(id)).ToList();
-        if (moving.Count > 0) _snapshots.Capture(moving);
+        if (moveOpen && moving.Count > 0) _snapshots.Capture(moving);
 
         int placed = 0;
-        for (int i = 0; i < ws.Windows.Count; i++)
+        for (int i = 0; moveOpen && i < ws.Windows.Count; i++)
         {
             if (assignIds[i] == 0) continue;
             var s = ws.Windows[i];
