@@ -954,6 +954,8 @@ public sealed class MainForm : Form
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("앱에서 삭제 (목록에서 숨김)", null, (_, _) => HideSelectedSessions());
         menu.Items.Add("세션 기록 삭제 (휴지통)", null, (_, _) => DeleteSelectedSessionStorage());
+        // 빈 곳(선택한 세션 없음) 우클릭에는 메뉴를 띄우지 않는다 — 모든 항목이 선택한 세션을 대상으로 한다
+        menu.Opening += (_, e) => { if (GetSelectedSessions().Count == 0) e.Cancel = true; };
         return menu;
     }
 
