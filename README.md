@@ -47,6 +47,7 @@ C# / .NET 9 / WinForms · 자체포함 단일 exe(win-x64). 창 제목에 버전
 
 ### 최근 세션 복구/관리 (Claude · GPT · Gemini)
 - `~/.claude/projects`(Claude)·`~/.codex/sessions`(GPT CLI)·`~/.gemini/tmp/*/chats`(Gemini CLI)를 읽어 최근 세션을 프로젝트(cwd) 단위로 표시한다(GPT는 초록, Gemini는 파랑 별 아이콘, 종류를 툴팁에 표기).
+- **자동 갱신**: 세션 폴더 변경을 감시해 목록을 자동으로 갱신한다(새로고침 불필요, 약 5초 주기·백그라운드 스캔). 선택·스크롤 위치는 유지되고, 창이 최소화돼 있으면 다시 보일 때 갱신한다.
 - **이어하기**(또는 더블클릭): 종류에 맞는 명령으로 새 터미널을 띄운다 — Claude=`claude -c`, GPT=`codex resume <id>`, Gemini=`gemini --resume <id>`(id 없으면 `--resume latest`). 상속된 `CLAUDECODE` 등 변수를 제거하고 컬러 힌트를 넣어 색상이 정상 출력된다.
 - **세션 이름으로 터미널 제목 설정**: 세션을 열 때 WT 탭 제목을 세션 이름으로 고정한다(`--title` + `--suppressApplicationTitle`). 프로젝트가 git이면 원격 저장소 이름(`origin`)을, 아니면 폴더 이름을 쓴다. (Claude 창은 앞에 `✳` 마커를 붙여 재탐지 시 Claude로 정확히 분류된다.)
 - 우클릭 메뉴: `세션 이어하기`(이어서: Claude `claude -c` / GPT `codex resume` / Gemini `gemini --resume`) · `세션 새로 하기`(새로: Claude `claude` / GPT `codex` / Gemini `gemini`) · `탐색기에서 폴더 열기` · `앱에서 삭제`(목록 숨김, 파일 보존) · `세션 저장폴더 삭제`(세션 저장 폴더를 **휴지통**으로 이동, 코드 폴더는 안 건드림).

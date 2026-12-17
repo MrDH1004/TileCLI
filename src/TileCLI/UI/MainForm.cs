@@ -78,6 +78,13 @@ public sealed class MainForm : Form
 
     // 옵션 창으로 이동된 상태(트레이 최소화·인접 연동·선택 프로파일)
     private bool _minimizeToTray = true;
+    // 최근 세션 자동 갱신: 세션 폴더 변경 감시 → 더티 표시 → 주기 틱에서 백그라운드 스캔
+    private readonly List<FileSystemWatcher> _sessionWatchers = new();
+    private System.Windows.Forms.Timer? _sessionSync;
+    private volatile bool _sessionsDirty;
+    private bool _sessionScanBusy;
+    private int _sessionSyncTicks;
+    private string _sessionSig = "";
     private bool _keepInTaskbar = true; // X로 닫을 때 숨기지 않고 작업표시줄에 최소화로 남김
     private bool _linkAdjacent = true;
     private bool _claudeGptOnly;   // true면 판별된 Claude/GPT 창만 목록에 표시(일반/판별불가 제외)
@@ -210,6 +217,7 @@ public sealed class MainForm : Form
             _titleSync = new System.Windows.Forms.Timer { Interval = 1500 };
             _titleSync.Tick += (_, _) => SyncTerminalTitles();
             _titleSync.Start();
+            StartSessionWatch();
 
             // 자동 실행이 켜져 있는데 등록 경로가 현재 exe와 다르면 현재 경로로 갱신(경로 변경 대응)
             if (AutoStartService.RefreshIfEnabled())
@@ -224,6 +232,8 @@ public sealed class MainForm : Form
             _watcher.Dispose();
             _restoreTimer?.Dispose();
             _titleSync?.Dispose();
+            _sessionSync?.Dispose();
+            foreach (var w in _sessionWatchers) w.Dispose();
             if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
         };
     }
@@ -1510,6 +1520,22 @@ public sealed class MainForm : Form
         try { sessions = ClaudeSessionService.GetRecent(30, _settings.HiddenSessions, gptDir); }
         catch { sessions = new List<ClaudeSession>(); }
 
+        ShowSessions(sessions);
+        if (sessions.Count == 0)
+            SetStatus("최근 세션 없음 (Claude ~/.claude/projects · GPT ~/.codex/sessions · Gemini ~/.gemini/tmp).");
+    }
+
+    /// <summary>목록 비교용 서명(순서·세션·분 단위 시각·표시 이름). 같으면 다시 그리지 않는다.</summary>
+    private static string SessionSignature(List<ClaudeSession> sessions) =>
+        string.Join("\n", sessions.Select(s => $"{s.Kind}|{s.Cwd}|{s.SessionId}|{s.LastActive:yyyyMMddHHmm}|{s.DisplayLabel}"));
+
+    /// <summary>세션 목록을 다시 채운다. 선택(종류+폴더 기준)과 스크롤 위치는 유지한다.</summary>
+    private void ShowSessions(List<ClaudeSession> sessions)
+    {
+        var selected = GetSelectedSessions().Select(s => (s.Kind, s.Cwd)).ToHashSet();
+        int top = _sessionView.TopItem?.Index ?? 0;
+        _sessionSig = SessionSignature(sessions);
+
         _sessionView.BeginUpdate();
         _sessionView.Items.Clear();
         foreach (var s in sessions)
@@ -1526,11 +1552,74 @@ public sealed class MainForm : Form
             it.SubItems.Add(s.Cwd);
             it.SubItems.Add(s.LastActive.ToString("yyyy-MM-dd HH:mm"));
             _sessionView.Items.Add(it);
+            if (selected.Contains((s.Kind, s.Cwd))) it.Selected = true;
         }
         _sessionView.EndUpdate();
         FitSessionColumns();
-        if (sessions.Count == 0)
-            SetStatus("최근 세션 없음 (Claude ~/.claude/projects · GPT ~/.codex/sessions · Gemini ~/.gemini/tmp).");
+        if (top > 0 && top < _sessionView.Items.Count) _sessionView.TopItem = _sessionView.Items[top];
+    }
+
+    /// <summary>
+    /// 세션 폴더(Claude·GPT·Gemini) 변경을 감시해 목록을 자동 갱신한다. 감시 이벤트는 더티 표시만 하고,
+    /// 5초 틱에서 백그라운드로 스캔한다(스캔 약 0.7초 → UI 스레드에서 하지 않는다).
+    /// </summary>
+    private void StartSessionWatch()
+    {
+        string gptRoot = string.IsNullOrWhiteSpace(_gptSessionsDir) ? ClaudeSessionService.GptSessionsRoot : _gptSessionsDir;
+        foreach (var root in new[] { ClaudeSessionService.ProjectsRoot, gptRoot, ClaudeSessionService.GeminiRoot })
+        {
+            if (!Directory.Exists(root)) continue; // 없는 폴더는 60초 안전망 갱신이 맡는다
+            try
+            {
+                var w = new FileSystemWatcher(root)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+                };
+                w.Created += (_, _) => _sessionsDirty = true;
+                w.Changed += (_, _) => _sessionsDirty = true;
+                w.Deleted += (_, _) => _sessionsDirty = true;
+                w.Renamed += (_, _) => _sessionsDirty = true;
+                w.Error += (_, _) => _sessionsDirty = true; // 버퍼 넘침 등 → 놓친 변경이 있을 수 있으니 다시 스캔
+                w.EnableRaisingEvents = true;
+                _sessionWatchers.Add(w);
+            }
+            catch (IOException) { }
+            catch (ArgumentException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        _sessionSync = new System.Windows.Forms.Timer { Interval = 5000 };
+        _sessionSync.Tick += (_, _) => SessionSyncTick();
+        _sessionSync.Start();
+    }
+
+    private void SessionSyncTick()
+    {
+        if (++_sessionSyncTicks % 12 == 0) _sessionsDirty = true; // 60초 안전망(감시 누락·나중에 생긴 폴더)
+        if (!_sessionsDirty || _sessionScanBusy) return;
+        if (!Visible || WindowState == FormWindowState.Minimized) return;   // 안 보일 땐 미뤘다가 보일 때 갱신
+        if (_sessionView.ContextMenuStrip?.Visible == true) return;          // 우클릭 메뉴 조작 중엔 목록을 갈지 않는다
+
+        _sessionsDirty = false;
+        _sessionScanBusy = true;
+        var hidden = _settings.HiddenSessions.ToList();
+        string? gptDir = string.IsNullOrWhiteSpace(_gptSessionsDir) ? null : _gptSessionsDir;
+        Task.Run(() =>
+        {
+            List<ClaudeSession>? list = null;
+            try { list = ClaudeSessionService.GetRecent(30, hidden, gptDir); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    _sessionScanBusy = false;
+                    if (list is not null && SessionSignature(list) != _sessionSig) ShowSessions(list);
+                });
+            }
+            catch (InvalidOperationException) { } // 종료 중(핸들 없음)
+        });
     }
 
     /// <summary>
