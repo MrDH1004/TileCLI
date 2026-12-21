@@ -103,6 +103,45 @@ internal static class NativeMethods
 
     // ---- 전역 단축키(RegisterHotKey) ----
     public const int WM_HOTKEY = 0x0312;
+
+    // 중복 실행 방지: 두 번째 실행이 이 메시지를 방송하면 실행 중인 창이 앞으로 나온다
+    public static readonly IntPtr HWND_BROADCAST = new(0xFFFF);
+    public const uint ASFW_ANY = 0xFFFFFFFF;
+    public static readonly uint WM_TILECLI_SHOW = RegisterWindowMessage("TileCLI.ShowExistingInstance");
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    /// <summary>
+    /// 창을 전면으로. Windows가 전면 전환을 막으면(작업표시줄만 깜빡임) 현재 전면 창의 입력 스레드에
+    /// 잠깐 붙어서 다시 시도한다.
+    /// </summary>
+    public static void ForceForeground(IntPtr hWnd)
+    {
+        SetForegroundWindow(hWnd);
+        IntPtr fg = GetForegroundWindow();
+        if (fg == hWnd || fg == IntPtr.Zero) return;
+        uint fgThread = GetWindowThreadProcessId(fg, out _);
+        uint me = GetCurrentThreadId();
+        if (fgThread == 0 || fgThread == me || !AttachThreadInput(me, fgThread, true)) return;
+        try { SetForegroundWindow(hWnd); }
+        finally { AttachThreadInput(me, fgThread, false); }
+    }
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
     public const uint MOD_SHIFT = 0x0004;

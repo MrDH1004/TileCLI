@@ -42,6 +42,30 @@ internal static class Program
         if (uiTest)
             return RunUiSmokeTest();
 
+        // 중복 실행 방지: 이미 실행 중이면 그 창을 앞으로 불러오고 끝낸다(트레이에 숨어 있어도 방송은 받는다).
+        using var single = new Mutex(true, @"Local\TileCLI.SingleInstance", out bool first);
+        if (!first)
+        {
+            NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY); // 기존 창이 전면으로 나올 권한을 넘긴다
+            NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, NativeMethods.WM_TILECLI_SHOW, IntPtr.Zero, IntPtr.Zero);
+            // 방금 사용자가 실행한 이 프로세스에 전면 전환 권한이 있다 → 기존 창이 다시 보이면 직접 앞으로 가져온다
+            int me = Environment.ProcessId;
+            for (int i = 0; i < 10; i++)
+            {
+                Thread.Sleep(100);
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName("TileCLI"))
+                {
+                    using (p)
+                    {
+                        if (p.Id == me || p.MainWindowHandle == IntPtr.Zero) continue;
+                        NativeMethods.ForceForeground(p.MainWindowHandle);
+                        return 0;
+                    }
+                }
+            }
+            return 0;
+        }
+
         Application.Run(new MainForm());
         return 0;
     }

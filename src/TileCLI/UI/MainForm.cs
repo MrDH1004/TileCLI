@@ -247,6 +247,11 @@ public sealed class MainForm : Form
             RunHotkeyAction(action);
             return;
         }
+        if ((uint)m.Msg == NativeMethods.WM_TILECLI_SHOW) // 두 번째 실행 → 이 창을 앞으로
+        {
+            RestoreFromTray();
+            return;
+        }
         base.WndProc(ref m);
     }
 
@@ -1329,7 +1334,7 @@ public sealed class MainForm : Form
     private void RestoreFromTray()
     {
         Show();
-        WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; // 최대화 상태는 유지
         Activate();
         BringToFront();
         // 트레이 아이콘은 창을 열어도 숨기지 않고 항상 유지한다.
